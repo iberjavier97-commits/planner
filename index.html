@@ -47,10 +47,17 @@ h1{font-size:22px;margin:8px 0 2px}
 .tabs button{flex:1;background:none;border:0;color:var(--mu);font-size:15px;padding:10px;border-radius:10px;font-weight:600}
 .tabs button.on{background:var(--bg);color:var(--tx)}
 .exam{border-left-color:#ef4444}
+.full{background:rgba(16,185,129,.18)}
+#al{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:9}
+#al[hidden]{display:none}
+#al div{background:var(--card);border-radius:18px;padding:22px;text-align:center;max-width:320px;width:100%}
+#al .m{font-size:20px;font-weight:700;margin-bottom:6px}
+#al .s{color:var(--mu);margin-bottom:16px}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<div id="al" hidden><div><div class="m">¡Tiempo cumplido!</div><div class="s" id="als"></div><button class="btn" style="--c:var(--fde)" id="alb">Vale</button></div></div>
 <div class="tabs"><button id="tdia" class="on">Día</button><button id="tres">Resumen</button></div>
 <script>
 const S={b2:{n:'B2 inglés',c:'var(--b2)'},rm:{n:'Resistencia de materiales',c:'var(--rm)'},fde:{n:'Fund. de electrónica',c:'var(--fde)'}};
@@ -86,7 +93,7 @@ const DAYS=[];
 })();
 const ALL=DAYS.flatMap(d=>d.t);
 
-let st={t:{}},dirty=false,ref=null,saveT=null,view='dia',cur=ds(new Date());
+let confirmId=null,st={t:{}},dirty=false,ref=null,saveT=null,view='dia',cur=ds(new Date());
 if(cur<DAYS[0].s)cur=DAYS[0].s; if(cur>DAYS[DAYS.length-1].s)cur=DAYS[DAYS.length-1].s;
 const g=id=>st.t[id]||(st.t[id]={s:0,r:null,d:false});
 const secs=id=>{const x=g(id);return x.s+(x.r?(Date.now()-x.r)/1000:0)};
@@ -103,7 +110,7 @@ function pauseAll(){const n=Date.now();for(const id in st.t){const x=st.t[id];if
 function toggleTimer(id){
   const x=g(id);
   if(x.r){x.s+=(Date.now()-x.r)/1000;x.r=null}
-  else{pauseAll();x.r=Date.now()}
+  else{unlock();pauseAll();x.r=Date.now()}
   save();render();
 }
 function toggleDone(id){
@@ -112,6 +119,16 @@ function toggleDone(id){
   x.d=!x.d;save();render();
 }
 const app=document.getElementById('app');
+const BYID=Object.fromEntries(ALL.map(t=>[t.id,t]));
+const disp=id=>{const r=BYID[id].min*60-secs(id);return r>=0?fmt(Math.ceil(r)):'+'+fmt(-r)};
+let AC=null;
+function unlock(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}}
+function beep(){
+  try{unlock();[0,.35,.7].forEach(d=>{const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+d;o.frequency.value=880;o.connect(g);g.connect(AC.destination);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.start(t);o.stop(t+.3)})}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
+}
+function showAl(t){document.getElementById('als').textContent=S[t.k].n+': '+hm(t.min)+' completados. Puedes seguir o marcarlo como hecho.';document.getElementById('al').hidden=false}
+document.getElementById('alb').onclick=()=>{document.getElementById('al').hidden=true};
 
 function render(){
   document.getElementById('tdia').className=view==='dia'?'on':'';
@@ -135,10 +152,10 @@ function dayView(){
   if(cur!==ds(new Date()))h+='<div style="text-align:center;margin-bottom:8px"><button class="btn" style="--c:var(--b2);padding:6px 14px;font-size:14px" data-a="today">Ir a hoy</button></div>';
   d.t.forEach(t=>{
     const x=g(t.id),sj=S[t.k];
-    h+='<div class="card'+(x.d?' done':'')+(t.exam?' exam':'')+'" style="--c:'+sj.c+'"><div class="row"><div class="grow"><div class="name">'+sj.n+'</div><div class="foc">'+t.focus+'</div></div><button class="chk" data-a="done" data-id="'+t.id+'">'+(x.d?'✓':'')+'</button></div>';
+    h+='<div class="card'+(x.d?' done':'')+(t.exam?' exam':'')+(!t.exam&&secs(t.id)>=t.min*60?' full':'')+'" style="--c:'+sj.c+'"><div class="row"><div class="grow"><div class="name">'+sj.n+'</div><div class="foc">'+t.focus+'</div></div><button class="chk" data-a="done" data-id="'+t.id+'">'+(x.d?'✓':'')+'</button></div>';
     if(!t.exam){
       const sc=secs(t.id);
-      h+='<div class="timer"><div class="time"><span data-time="'+t.id+'">'+fmt(sc)+'</span> <span class="plan">/ plan '+hm(t.min)+'</span></div><button class="btn'+(x.r?' run':'')+'" data-a="timer" data-id="'+t.id+'">'+(x.r?'Pausar':(sc>0?'Seguir':'Empezar'))+'</button></div>';
+      h+='<div class="timer"><div class="time"><span data-time="'+t.id+'">'+disp(t.id)+'</span> <span class="plan">quedan · plan '+hm(t.min)+'</span></div>'+((sc>0||x.d||x.a)?'<button class="btn" style="--c:#6b7280;padding:10px 12px" data-a="reset" data-id="'+t.id+'">'+(confirmId===t.id?'¿Seguro?':'↺ Reiniciar')+'</button>':'')+'<button class="btn'+(x.r?' run':'')+'" data-a="timer" data-id="'+t.id+'">'+(x.r?'Pausar':(sc>0?'Seguir':'Empezar'))+'</button></div>';
       h+='<div class="bar"><i data-bar="'+t.id+'" style="width:'+Math.min(100,sc/60/t.min*100)+'%"></i></div>';
     }
     h+='</div>';
@@ -152,6 +169,7 @@ function resView(){
     ALL.filter(t=>t.k===k&&!t.exam).forEach(t=>{plan+=t.min;stu+=secs(t.id)/60;n++;if(g(t.id).d)dn++});
     h+='<div class="card" style="--c:'+S[k].c+'"><div class="name">'+S[k].n+'</div><div class="bar"><i style="width:'+Math.min(100,stu/plan*100)+'%"></i></div><div class="foc">'+hm(stu)+' estudiadas de '+hm(plan)+' · '+dn+'/'+n+' sesiones hechas</div></div>';
   });
+  h+='<button class="btn" style="--c:#ef4444;width:100%;margin-top:6px" data-a="reset" data-id="ALL">'+(confirmId==='ALL'?'¿Seguro? Pulsa otra vez para borrar todo':'Reiniciar todo el progreso')+'</button>';
   h+='<div class="sec">Plan completo</div>';
   const today=ds(new Date());
   DAYS.forEach(d=>{
@@ -163,6 +181,12 @@ app.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=b.dataset.id;
   if(a==='timer')toggleTimer(id);
+  else if(a==='reset'){
+    if(confirmId!==id){confirmId=id;render();setTimeout(()=>{if(confirmId===id){confirmId=null;render()}},3000);return}
+    confirmId=null;
+    if(id==='ALL')st={t:{}};else st.t[id]={s:0,r:null,d:false};
+    save();render();
+  }
   else if(a==='done')toggleDone(id);
   else if(a==='prev'||a==='next'){const i=DAYS.findIndex(x=>x.s===cur)+(a==='next'?1:-1);if(DAYS[i]){cur=DAYS[i].s;render()}}
   else if(a==='today'){const t=ds(new Date());cur=DAYS.find(x=>x.s===t)?t:cur;render()}
@@ -171,7 +195,8 @@ app.addEventListener('click',e=>{
 document.getElementById('tdia').onclick=()=>{view='dia';render()};
 document.getElementById('tres').onclick=()=>{view='res';render()};
 setInterval(()=>{
-  document.querySelectorAll('[data-time]').forEach(el=>{const id=el.dataset.time;el.textContent=fmt(secs(id))});
+  document.querySelectorAll('[data-time]').forEach(el=>{el.textContent=disp(el.dataset.time)});
+  for(const id in st.t){const x=st.t[id],t=BYID[id];if(t&&x.r&&!x.a&&secs(id)>=t.min*60){x.a=true;save();beep();showAl(t);render()}}
   document.querySelectorAll('[data-bar]').forEach(el=>{const id=el.dataset.bar,t=ALL.find(x=>x.id===id);el.style.width=Math.min(100,secs(id)/60/t.min*100)+'%'});
 },1000);
 
